@@ -1118,53 +1118,61 @@
       document.getElementById('out-amount-due').textContent = formatMoney(amountDue);
     }
 
-    function downloadPDF() {
-      const btn = document.getElementById('downloadBtn');
-      const element = document.getElementById('invoice-sheet');
-      const invNum = (document.getElementById('in-inv-num').value || 'INV038').trim();
-      const client = (document.getElementById('in-client-name').value || 'Client').trim();
+    async function downloadPDF() {
+  const btn = document.getElementById('downloadBtn');
+  const source = document.getElementById('invoice-sheet');
+  const invNum = (document.getElementById('in-inv-num').value || 'INV038').trim();
+  const client = (document.getElementById('in-client-name').value || 'Client').trim();
 
-      btn.disabled = true;
-      const prevShadow = element.style.boxShadow;
-      element.style.boxShadow = 'none';
+  btn.disabled = true;
 
-      const opt = {
-        margin: 0,
-        filename: `${client}_Invoice_${invNum}.pdf`,
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: {
-          scale: 2,
-          useCORS: true,
-          scrollX: 0,
-          scrollY: 0,
-          windowWidth: element.scrollWidth
-        },
-        jsPDF: {
-          unit: 'mm',
-          format: 'a4',
-          orientation: 'portrait'
-        },
-        pagebreak: { mode: ['avoid-all'] }
-      };
+  // Keep the clone at (0, 0) behind the page so negative X offsets cannot clip the left edge
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;left:0;top:0;width:794px;height:1123px;overflow:hidden;opacity:0.01;pointer-events:none;z-index:-1;background:#fff;';
 
-      html2pdf().set(opt).from(element).save().then(() => {
-        element.style.boxShadow = prevShadow;
-        btn.disabled = false;
-      }).catch(err => {
-        console.error(err);
-        element.style.boxShadow = prevShadow;
-        btn.disabled = false;
-      });
+  const clone = source.cloneNode(true);
+  clone.style.cssText = 'width:794px;min-width:794px;max-width:794px;height:1090px;max-height:1090px;box-shadow:none;margin:0;transform:none;overflow:hidden;background:#fff;';
+
+  host.appendChild(clone);
+  document.body.appendChild(host);
+
+  try {
+    const img = clone.querySelector('img');
+    if (img && !img.complete) {
+      await new Promise(res => { img.onload = img.onerror = res; });
     }
 
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js').catch(err => console.error('SW failed:', err));
-    }
+    const opt = {
+      margin: 0,
+      filename: `${client}_Invoice_${invNum}.pdf`,
+      image: { type: 'jpeg', quality: 0.98 },
+      html2canvas: {
+        scale: 2,
+        useCORS: true,
+        scrollX: 0,
+        scrollY: 0,
+        width: 794,
+        height: 1090,
+        windowWidth: 794,
+        windowHeight: 1123
+      },
+      jsPDF: {
+        unit: 'mm',
+        format: 'a4',
+        orientation: 'portrait'
+      },
+      pagebreak: { mode: ['avoid-all'] }
+    };
 
-    window.addEventListener('DOMContentLoaded', () => {
-      renderItemsEditor();
-      renderInvoice();
-    });
+    await html2pdf().set(opt).from(clone).save();
+  } catch (err) {
+    console.error('PDF export error:', err);
+    alert('PDF download failed. Check the browser Console (F12) for details.');
+  } finally {
+    host.remove();
+    btn.disabled = false;
+  }
+}
   </script>
 </body>
 </html>
