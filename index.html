@@ -57,7 +57,7 @@
     page-break-inside: avoid;
   }
 }
-    * {
+    *{
       box-sizing: border-box;
       margin: 0;
       padding: 0;
@@ -386,8 +386,8 @@
     /* A4 Invoice Sheet - Exactly 1 Page Fit */
     #invoice-sheet {
       width: 210mm;
-      height: 297mm;
-      max-height: 297mm;
+      height: 295mm;
+      max-height: 295mm;
       background: #ffffff;
       box-shadow: 0 10px 30px rgba(15, 23, 42, 0.14);
       display: flex;
@@ -1146,37 +1146,44 @@
     }
 
     function downloadPDF() {
-      const btn = document.getElementById('downloadBtn');
-      const element = document.getElementById('invoice-sheet');
-      const clientName = (document.getElementById('in-client-name').value.trim() || 'Client').replace(/[^a-zA-Z0-9 _&-]/g, '');
-      const invNum = (document.getElementById('in-inv-num').value.trim() || 'INV').replace(/[^a-zA-Z0-9_-]/g, '');
-      const filename = `${clientName}_Invoice_${invNum}.pdf`;
+  const btn = document.getElementById('downloadBtn');
+  const element = document.getElementById('invoice-sheet');
+  const invNum = (document.getElementById('in-inv-num').value || 'INV038').trim();
+  const client = (document.getElementById('in-client-name').value || 'Client').trim();
 
-      btn.disabled = true;
-      const originalHtml = btn.innerHTML;
-      btn.textContent = 'Generating PDF...';
+  btn.disabled = true;
 
-      const opt = {
-        margin: [0, 0, 0, 0],
-        filename: filename,
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: { scale: 2, useCORS: true, letterRendering: true, windowWidth: 794 },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
-      };
+  // Temporarily remove shadow & fixed max-height during capture
+  const prevShadow = element.style.boxShadow;
+  element.style.boxShadow = 'none';
 
-      html2pdf()
-        .set(opt)
-        .from(element)
-        .save()
-        .then(() => {
-          btn.disabled = false;
-          btn.innerHTML = originalHtml;
-        })
-        .catch(() => {
-          btn.disabled = false;
-          btn.innerHTML = originalHtml;
-        });
-    }
+  const opt = {
+    margin: 0,
+    filename: `${client}_Invoice_${invNum}.pdf`,
+    image: { type: 'jpeg', quality: 0.98 },
+    html2canvas: {
+      scale: 2,
+      useCORS: true,
+      scrollX: 0,
+      scrollY: 0,
+      windowWidth: element.scrollWidth
+    },
+    jsPDF: {
+      unit: 'mm',
+      format: 'a4',
+      orientation: 'portrait'
+    },
+    pagebreak: { mode: ['avoid-all'] }
+  };
+
+  html2pdf().set(opt).from(element).save().then(() => {
+    element.style.boxShadow = prevShadow;
+    btn.disabled = false;
+  }).catch(() => {
+    element.style.boxShadow = prevShadow;
+    btn.disabled = false;
+  });
+}
 
     // Initialize
     renderItemsEditor();
