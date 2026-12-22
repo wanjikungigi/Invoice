@@ -1126,11 +1126,22 @@
 
   btn.disabled = true;
 
+  // Render at (0, 0) inside a fixed 794px container so negative offsets cannot clip the left edge
   const host = document.createElement('div');
-  host.style.cssText = 'position:fixed;left:0;top:0;width:794px;height:1123px;overflow:visible;opacity:0.01;pointer-events:none;z-index:-1;background:#fff;';
+  host.style.cssText = 'position:fixed;left:0;top:0;width:794px;height:1123px;overflow:hidden;opacity:0.01;pointer-events:none;z-index:-1;background:#ffffff;';
 
   const clone = source.cloneNode(true);
-  clone.style.cssText = 'width:794px;min-width:794px;max-width:794px;box-shadow:none;margin:0;padding:0;transform:none;overflow:visible;background:#fff;';
+  clone.id = 'invoice-sheet-clone';
+  clone.style.cssText = 'width:794px;min-width:794px;max-width:794px;margin:0;padding:0;transform:none;zoom:1;box-shadow:none;background:#ffffff;position:static;';
+
+  // Neutralize inner transforms or sticky/fixed rules copied during cloning
+  clone.querySelectorAll('*').forEach(el => {
+    el.style.transform = 'none';
+    const pos = getComputedStyle(el).position;
+    if (pos === 'sticky' || pos === 'fixed') {
+      el.style.position = 'static';
+    }
+  });
 
   host.appendChild(clone);
   document.body.appendChild(host);
@@ -1141,51 +1152,60 @@
     }
 
     const imgs = Array.from(clone.querySelectorAll('img'));
-    await Promise.all(imgs.map(img => img.complete ? null : new Promise(r => { img.onload = img.onerror = r; })));
+    await Promise.all(
+      imgs.map(img =>
+        img.complete
+          ? null
+          : new Promise(resolve => {
+              img.onload = img.onerror = resolve;
+            })
+      )
+    );
 
-    const opt = {
-      margin: 0,
-      filename: `${client}_Invoice_${invNum}.pdf`,
-      image: { type: 'jpeg', quality: 0.98 },
-      html2canvas: {
-        scale: 2,
-        useCORS: true,
-        scrollX: 0,
-        scrollY: 0,
-        windowWidth: 794,
-        windowHeight: 1123
-      },
-      jsPDF: {
-        unit: 'mm',
-        format: 'a4',
-        orientation: 'portrait'
-      },
-      pagebreak: { mode: ['avoid-all'] }
-    };
+    const worker = html2pdf()
+      .set({
+        margin: 0,
+        filename: `${client}_Invoice_${invNum}.pdf`,
+        html2canvas: {
+          scale: 2,
+          useCORS: true,
+          logging: false,
+          scrollX: 0,
+          scrollY: 0,
+          windowWidth: 794,
+          windowHeight: 1123
+        },
+        jsPDF: {
+          unit: 'mm',
+          format: 'a4',
+          orientation: 'portrait'
+        }
+      })
+      .from(clone)
+      .toCanvas()
+      .toPdf();
 
-    const worker = html2pdf().set(opt).from(clone).toPdf();
     const pdf = await worker.get('pdf');
     const canvas = await worker.get('canvas');
 
-    // Scale the captured canvas to fit the full 210mm A4 width without left-edge clipping
-    const pageWidth = pdf.internal.pageSize.getWidth();
-    const pageHeight = pdf.internal.pageSize.getHeight();
+    const pageW = pdf.internal.pageSize.getWidth();
+    const pageH = pdf.internal.pageSize.getHeight();
+    const marginX = 4;
+    const drawW = pageW - marginX * 2;
+    const drawH = Math.min(pageH, (canvas.height / canvas.width) * drawW);
     const imgData = canvas.toDataURL('image/jpeg', 0.98);
-    const ratio = canvas.height / canvas.width;
-    const renderHeight = Math.min(pageHeight, pageWidth * ratio);
 
     while (pdf.internal.getNumberOfPages() > 1) {
       pdf.deletePage(pdf.internal.getNumberOfPages());
     }
 
-    // Clear page 1 and draw the full-width invoice from (0, 0)
     pdf.setFillColor(255, 255, 255);
-    pdf.rect(0, 0, pageWidth, pageHeight, 'F');
-    pdf.addImage(imgData, 'JPEG', 0, 0, pageWidth, renderHeight);
+    pdf.rect(0, 0, pageW, pageH, 'F');
+    pdf.addImage(imgData, 'JPEG', marginX, 0, drawW, drawH);
     pdf.save(`${client}_Invoice_${invNum}.pdf`);
   } catch (err) {
     console.error('PDF export error:', err);
-    alert('PDF download failed. Check the browser Console (F12) for details.');
+    alert('PDF download failed. Check the browser Console (F12).');
   } finally {
     host.remove();
     btn.disabled = false;
