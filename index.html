@@ -1126,21 +1126,22 @@
 
   btn.disabled = true;
 
-  // Keep the clone at (0, 0) behind the page so negative X offsets cannot clip the left edge
   const host = document.createElement('div');
-  host.style.cssText = 'position:fixed;left:0;top:0;width:794px;height:1123px;overflow:hidden;opacity:0.01;pointer-events:none;z-index:-1;background:#fff;';
+  host.style.cssText = 'position:fixed;left:0;top:0;width:794px;height:1123px;overflow:visible;opacity:0.01;pointer-events:none;z-index:-1;background:#fff;';
 
   const clone = source.cloneNode(true);
-  clone.style.cssText = 'width:794px;min-width:794px;max-width:794px;height:1090px;max-height:1090px;box-shadow:none;margin:0;transform:none;overflow:hidden;background:#fff;';
+  clone.style.cssText = 'width:794px;min-width:794px;max-width:794px;box-shadow:none;margin:0;padding:0;transform:none;overflow:visible;background:#fff;';
 
   host.appendChild(clone);
   document.body.appendChild(host);
 
   try {
-    const img = clone.querySelector('img');
-    if (img && !img.complete) {
-      await new Promise(res => { img.onload = img.onerror = res; });
+    if (document.fonts && document.fonts.ready) {
+      await document.fonts.ready;
     }
+
+    const imgs = Array.from(clone.querySelectorAll('img'));
+    await Promise.all(imgs.map(img => img.complete ? null : new Promise(r => { img.onload = img.onerror = r; })));
 
     const opt = {
       margin: 0,
@@ -1151,8 +1152,6 @@
         useCORS: true,
         scrollX: 0,
         scrollY: 0,
-        width: 794,
-        height: 1090,
         windowWidth: 794,
         windowHeight: 1123
       },
@@ -1164,7 +1163,26 @@
       pagebreak: { mode: ['avoid-all'] }
     };
 
-    await html2pdf().set(opt).from(clone).save();
+    const worker = html2pdf().set(opt).from(clone).toPdf();
+    const pdf = await worker.get('pdf');
+    const canvas = await worker.get('canvas');
+
+    // Scale the captured canvas to fit the full 210mm A4 width without left-edge clipping
+    const pageWidth = pdf.internal.pageSize.getWidth();
+    const pageHeight = pdf.internal.pageSize.getHeight();
+    const imgData = canvas.toDataURL('image/jpeg', 0.98);
+    const ratio = canvas.height / canvas.width;
+    const renderHeight = Math.min(pageHeight, pageWidth * ratio);
+
+    while (pdf.internal.getNumberOfPages() > 1) {
+      pdf.deletePage(pdf.internal.getNumberOfPages());
+    }
+
+    // Clear page 1 and draw the full-width invoice from (0, 0)
+    pdf.setFillColor(255, 255, 255);
+    pdf.rect(0, 0, pageWidth, pageHeight, 'F');
+    pdf.addImage(imgData, 'JPEG', 0, 0, pageWidth, renderHeight);
+    pdf.save(`${client}_Invoice_${invNum}.pdf`);
   } catch (err) {
     console.error('PDF export error:', err);
     alert('PDF download failed. Check the browser Console (F12) for details.');
